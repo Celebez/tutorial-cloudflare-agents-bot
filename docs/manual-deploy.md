@@ -10,7 +10,8 @@ Sebelum deploy, lo butuh:
 
 1. **Cloudflare Account** — daftar di https://dash.cloudflare.com (gratis)
 2. **Account ID** — dari Cloudflare Dashboard → sidebar → "Account ID"
-3. **Global API Key** — dari Cloudflare Dashboard → My Profile → API Tokens → Global API Key
+3. **Kredensial API** — disarankan **API Token** (scoped, bisa di-revoke) dari Dashboard → My Profile → API Tokens → Create Token.
+   Global API Key masih dipakai di contoh `X-Auth-Key` di bawah, tapi dia punya akses penuh ke seluruh akun — hindari kalau bisa, dan jangan pernah taruh di file yang ter-commit.
 4. **Email** — yang dipake daftar Cloudflare
 
 ## Auth Method
@@ -107,6 +108,15 @@ export default {
 
     // Routing
     if (url.pathname === "/api/users") {
+      // Worker itu publik: tanpa cek ini, data user bisa dibaca siapa pun.
+      // env.API_TOKEN di-set via `wrangler secret put API_TOKEN`.
+      if (
+        !env.API_TOKEN ||
+        request.headers.get("authorization") !== `Bearer ${env.API_TOKEN}`
+      ) {
+        return new Response("unauthorized", { status: 401 });
+      }
+
       const users = await env.DB.prepare("SELECT * FROM users LIMIT 10").all();
       return new Response(JSON.stringify(users), {
         headers: { "content-type": "application/json" }

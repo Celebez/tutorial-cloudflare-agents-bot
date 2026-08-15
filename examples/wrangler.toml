@@ -16,8 +16,8 @@ compatibility_date = "2026-06-01"
 # binding = "BUCKET"
 # bucket_name = "my-bucket"
 
-# BOT_TOKEN sebaiknya diset sebagai SECRET (bukan vars) di production:
+# JANGAN taruh BOT_TOKEN / WEBHOOK_SECRET di [vars] — isi [vars] ikut ter-commit
+# dan bisa dibaca siapa pun yang punya akses repo. Selalu pakai secret:
 #   wrangler secret put BOT_TOKEN
-# Di bawah hanya sebagai fallback lokal (jangan commit token asli).
-[vars]
-# BOT_TOKEN = "isi_token_atau_kosongkan"
+#   wrangler secret put WEBHOOK_SECRET
+# Untuk dev lokal pakai .dev.vars (sudah di-gitignore), bukan wrangler.toml.

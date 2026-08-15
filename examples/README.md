@@ -19,15 +19,25 @@ npx wrangler login
 npx wrangler secret put BOT_TOKEN
 # lalu paste token dari @BotFather
 
-# 4. Deploy
+# 4. Set secret buat verifikasi webhook (wajib — URL Worker itu publik)
+openssl rand -hex 32                  # generate, simpan sementara
+npx wrangler secret put WEBHOOK_SECRET
+
+# 5. Deploy
 npx wrangler deploy
 
-# 5. Set webhook (ganti <TOKEN> dan <worker> dengan punyamu)
-curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<worker>.workers.dev/"
+# 6. Set webhook + secret_token (pakai env var, jangan tulis token di command)
+export BOT_TOKEN=...   # sekali, di shell (hindari masuk history: `set +o history`)
+export WEBHOOK_SECRET=...
+curl -X POST "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook" \
+  -d "url=https://<worker>.workers.dev/" \
+  -d "secret_token=${WEBHOOK_SECRET}"
 
-# 6. Tes: kirim pesan ke bot di Telegram, dia akan mem-balas "Kamu bilang: ..."
+# 7. Tes: kirim pesan ke bot di Telegram, dia akan mem-balas "Kamu bilang: ..."
 ```
 
 ## Catatan
-- `BOT_TOKEN` di `wrangler.toml` `[vars]` hanya fallback lokal. Di production **selalu** pakai `wrangler secret put` agar token tidak bocor ke git.
+- **Jangan** taruh `BOT_TOKEN`/`WEBHOOK_SECRET` di `wrangler.toml` `[vars]` — file itu ter-commit. Pakai `wrangler secret put` (production) atau `.dev.vars` (lokal, sudah di-gitignore).
+- Worker menolak request yang bukan `POST` atau tanpa header `X-Telegram-Bot-Api-Secret-Token` yang cocok. Tanpa ini, siapa pun yang tahu URL Worker bisa mengirim update Telegram palsu.
+- Payload dari Telegram tetap divalidasi bentuknya (`chat.id` number, `text` string) dan dipotong panjangnya sebelum dikirim balik.
 - Worker harus balas `200 OK` dengan cepat; kirim balasan Telegram lewat `ctx.waitUntil()` (background) supaya tidak kena timeout.

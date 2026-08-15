@@ -1,28 +1,49 @@
 // Minimal Telegram echo bot — Cloudflare Workers
-// Jalankan: wrangler deploy  (setelah set BOT_TOKEN via `wrangler secret put BOT_TOKEN`)
+// Jalankan: wrangler deploy
 //
-// Cara set webhook (sekali):
-//   curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<worker>.workers.dev/"
+// Set dua secret dulu (jangan taruh di wrangler.toml):
+//   wrangler secret put BOT_TOKEN        # token dari @BotFather
+//   wrangler secret put WEBHOOK_SECRET   # string acak, mis. `openssl rand -hex 32`
 //
-// Catatan: jangan lupa set BOT_TOKEN di wrangler.toml [vars] ATAU via secret.
-// Di production, gunakan secret (wrangler secret put BOT_TOKEN) agar token tidak masuk git.
+// Set webhook + secret token (sekali):
+//   curl -X POST "https://api.telegram.org/bot$BOT_TOKEN/setWebhook" \
+//     -d "url=https://<worker>.workers.dev/" \
+//     -d "secret_token=$WEBHOOK_SECRET"
+//
+// Webhook URL itu publik, jadi tanpa verifikasi secret_token siapa pun bisa
+// mengirim update palsu ke Worker ini.
+
+const MAX_TEXT_LENGTH = 1000;
 
 export default {
   async fetch(request, env, ctx) {
+    if (request.method !== "POST") {
+      return new Response("method not allowed", { status: 405 });
+    }
+
+    if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) {
+      return new Response("misconfigured", { status: 500 });
+    }
+
+    if (
+      request.headers.get("x-telegram-bot-api-secret-token") !==
+      env.WEBHOOK_SECRET
+    ) {
+      return new Response("forbidden", { status: 403 });
+    }
+
     let update;
     try {
       update = await request.json();
     } catch {
-      return new Response("ok"); // Telegram hanya kirim JSON; abaikan request lain
+      return new Response("bad request", { status: 400 });
     }
 
-    // Hanya proses pesan teks
+    // Hanya proses pesan teks, dan validasi bentuknya sebelum dipakai
     const message = update?.message;
-    if (message?.text) {
-      const chatId = message.chat.id;
-      const text = message.text;
-
-      // Balas pesan yang diterima (echo)
+    const chatId = message?.chat?.id;
+    const text = message?.text;
+    if (typeof chatId === "number" && typeof text === "string") {
       const url = `https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`;
       ctx.waitUntil(
         fetch(url, {
@@ -30,7 +51,7 @@ export default {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             chat_id: chatId,
-            text: `Kamu bilang: ${text}`,
+            text: `Kamu bilang: ${text.slice(0, MAX_TEXT_LENGTH)}`,
           }),
         })
       );
