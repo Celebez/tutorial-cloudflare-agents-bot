@@ -4,6 +4,7 @@ Folder ini berisi kode yang **beneran bisa di-deploy** ke Cloudflare Workers, me
 
 ## Isi
 - `worker.js` — bot Telegram minimal (echo pesan) pakai ES Modules + `ctx.waitUntil()`
+- `lib/telegram.js` — utilitas Telegram bersama (`callApi`, `sendMessage`, `parseUpdate`, `textMessage`, `ok`)
 - `wrangler.toml` — config Worker + contoh binding (KV/D1/R2, dikomentari)
 
 ## Cara jalanin
@@ -31,3 +32,4 @@ curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<worker
 ## Catatan
 - `BOT_TOKEN` di `wrangler.toml` `[vars]` hanya fallback lokal. Di production **selalu** pakai `wrangler secret put` agar token tidak bocor ke git.
 - Worker harus balas `200 OK` dengan cepat; kirim balasan Telegram lewat `ctx.waitUntil()` (background) supaya tidak kena timeout.
+- URL Bot API, header, dan parsing update cuma didefinisikan di `lib/telegram.js` — kalau bikin bot baru, import dari situ, jangan copy-paste `fetch()` ke tiap worker.

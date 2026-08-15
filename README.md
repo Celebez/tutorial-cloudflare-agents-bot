@@ -36,14 +36,14 @@
 
 ---
 
-## 🤔 Apa itu Cloudflare Workers?
+## 🧱 1. Apa itu Cloudflare Workers?
 
-**Cloudflare Workers** = platform **serverless** dari Cloudflare yang jalanin JavaScript/TypeScript/Wasm di **edge** (100+ lokasi di seluruh dunia). Mirip AWS Lambda tapi:
+**Cloudflare Workers** = platform **serverless** dari Cloudflare yang jalanin kode di **edge network** Cloudflare (100+ lokasi). Mirip AWS Lambda tapi:
 
 - ✅ **Jalan di edge** — dekat user, latency rendah
-- ✅ **Cold start ~5ms** — bukan detik
-- ✅ **Free tier:** 100k request/hari
-- ✅ **Language:** JavaScript, TypeScript, WASM, Python (via Pyodide)
+- ✅ **Cold start ~5ms** (bukan detik kayak Lambda)
+- ✅ **Free tier:** 100k request/hari, 1MB source code
+- ✅ **Bahasa:** JavaScript, TypeScript, Wasm, Python (via Pyodide)
 - ✅ **Runtime:** Service Worker API + ES Modules
 
 ### Arsitektur Sederhana
@@ -62,32 +62,6 @@ User Browser → Cloudflare Edge (100+ lokasi) → Worker Code → D1/KV/R2/API
 | Telegram bot | ✅ |
 | Full web app (React) | ⚠️ Bisa, tapi via Pages lebih cocok |
 | Heavy ML inference | ❌ Batas CPU 10ms/request |
-
-### Daftar Isi
-
-1. [Apa itu Cloudflare Workers?](#-1-apa-itu-cloudflare-workers)
-2. [Apa itu Cloudflare Pages?](#-2-apa-itu-cloudflare-pages)
-3. [Bindings — D1, KV, R2, Queues, Durable Objects](#-3-bindings-apa-itu-dan-kegunaannya)
-4. [Cara Deploy Workers (Manual + Wrangler CLI)](#-4-cara-deploy-workers)
-5. [Cara Deploy Pages](#-5-cara-deploy-pages)
-6. [Cara Setup AI Agent (Hermes Agent / Codex CLI)](#-6-cara-setup-ai-agent-di-vps)
-7. [Cara Integrasi ke Telegram Bot](#-7-cara-integrasi-ke-telegram-bot)
-8. [Tips & Best Practices](#-8-tips--best-practices)
-9. [Troubleshooting Umum](#-9-troubleshooting-umum)
-10. [Referensi & Link](#-10-referensi--link)
-11. [Panduan DNS & Custom Domain](#-11-panduan-dns--custom-domain)
-
----
-
-## 🧱 1. Apa itu Cloudflare Workers?
-
-**Cloudflare Workers** = serverless platform yang jalanin kode di **edge network** Cloudflare. Bayangin:
-
-- ✅ **Cold start ~5ms** (bukan detik kayak Lambda)
-- ✅ **100+ lokasi** di seluruh dunia
-- ✅ **Free tier:** 100k request/hari, 1MB source code
-- ✅ **Bahasa:** JavaScript, TypeScript, Wasm, Python (via Pyodide)
-- ✅ **Runtime:** Service Worker API + ES Modules
 
 ### Worker Sederhana (Hello World)
 
@@ -464,29 +438,21 @@ kimchi -p "Tambah logging ke semua endpoint"
 
 ### 7b. Webhook Pattern
 
+Helper Telegram (URL API, header, parsing update, response `200 OK`) ada di satu tempat: `examples/lib/telegram.js`. Worker-nya tinggal pakai:
+
 ```javascript
 // worker.js — Minimal Telegram Bot via Webhook
+import { ok, parseUpdate, sendMessage, textMessage } from "./lib/telegram.js";
+
 export default {
-  async fetch(request, env) {
-    const update = await request.json(); // dari Telegram
+  async fetch(request, env, ctx) {
+    const message = textMessage(await parseUpdate(request));
 
-    // Handle pesan
-    if (update.message?.text) {
-      const chatId = update.message.chat.id;
-      const text = update.message.text;
-
-      // Balas
-      await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: `Kamu bilang: ${text}`
-        })
-      });
+    if (message) {
+      ctx.waitUntil(sendMessage(env, message.chatId, `Kamu bilang: ${message.text}`));
     }
 
-    return new Response("ok");
+    return ok(); // Telegram butuh 200 OK cepat
   }
 };
 ```
@@ -669,6 +635,7 @@ tutorial-cloudflare-agents-bot/
 │   └── dns-domain-guide.md ← DNS, nameserver, SSL, custom domain
 ├── examples/               ← Kode runnable (beneran bisa deploy)
 │   ├── worker.js         ← Telegram echo bot (ESM)
+│   ├── lib/telegram.js   ← Utilitas Telegram bersama (sendMessage, parseUpdate, dll)
 │   ├── wrangler.toml     ← Config + contoh binding
 │   └── README.md         ← Cara jalanin
 ├── docs/demo-deploy.gif   ← Demo animasi deploy
