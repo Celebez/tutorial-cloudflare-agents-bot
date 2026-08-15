@@ -72,21 +72,29 @@ Kalau migration via CLI error, pake Worker:
 ```javascript
 export default {
   async fetch(request, env) {
-    // Migration di runtime
-    await env.DB.prepare(`
-      CREATE TABLE IF NOT EXISTS migrations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT UNIQUE NOT NULL,
-        applied_at TEXT DEFAULT (datetime('now'))
-      )
-    `).run();
+    try {
+      // Migration di runtime
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS migrations (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT UNIQUE NOT NULL,
+          applied_at TEXT DEFAULT (datetime('now'))
+        )
+      `).run();
 
-    const applied = await env.DB.prepare("SELECT name FROM migrations").all();
-    const appliedNames = new Set(applied.results?.map(r => r.name) || []);
+      const applied = await env.DB.prepare("SELECT name FROM migrations").all();
+      const appliedNames = new Set(applied.results?.map(r => r.name) || []);
 
-    if (!appliedNames.has("add_email")) {
-      await env.DB.prepare("ALTER TABLE users ADD COLUMN email TEXT").run();
-      await env.DB.prepare("INSERT INTO migrations (name) VALUES (?)").bind("add_email").run();
+      if (!appliedNames.has("add_email")) {
+        await env.DB.prepare("ALTER TABLE users ADD COLUMN email TEXT").run();
+        await env.DB.prepare("INSERT INTO migrations (name) VALUES (?)").bind("add_email").run();
+      }
+
+      return new Response("migrasi selesai");
+    } catch (err) {
+      // Jangan telan error migrasi: log + balas 500 biar kegagalan kelihatan
+      console.error("Migrasi gagal:", err);
+      return new Response(`migrasi gagal: ${err.message}`, { status: 500 });
     }
   }
 };
@@ -108,6 +116,6 @@ cat backup.json | wrangler d1 execute my-database --remote --command "..." --jso
 
 1. **Index** — `CREATE INDEX IF NOT EXISTS idx_email ON users(email)` untuk query cepat
 2. **Limit** — `SELECT ... LIMIT 100` — jangan query million rows tanpa limit
-3. **Error handling** — selalu `try/catch` binding di worker
+3. **Error handling** — selalu `try/catch` binding di worker, dan jangan cuma `catch` kosong: `console.error()` + balas status error biar kegagalan ke-track
 4. **Batch** — `db.batch()` untuk multiple statements
 5. **Close** — jangan lupa `close()` setelah query

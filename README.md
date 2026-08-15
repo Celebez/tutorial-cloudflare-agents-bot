@@ -468,15 +468,21 @@ kimchi -p "Tambah logging ke semua endpoint"
 // worker.js — Minimal Telegram Bot via Webhook
 export default {
   async fetch(request, env) {
-    const update = await request.json(); // dari Telegram
+    let update;
+    try {
+      update = await request.json(); // dari Telegram
+    } catch (err) {
+      console.error("Body bukan JSON valid:", err);
+      return new Response("bad request", { status: 400 });
+    }
 
     // Handle pesan
     if (update.message?.text) {
       const chatId = update.message.chat.id;
       const text = update.message.text;
 
-      // Balas
-      await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+      // Balas — cek resp.ok, karena fetch() TIDAK throw untuk 4xx/5xx
+      const resp = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -484,6 +490,11 @@ export default {
           text: `Kamu bilang: ${text}`
         })
       });
+
+      if (!resp.ok) {
+        console.error("sendMessage gagal:", resp.status, await resp.text());
+        return new Response("upstream error", { status: 502 });
+      }
     }
 
     return new Response("ok");
@@ -524,7 +535,9 @@ curl -X POST "https://api.telegram.org/botTOKEN/setWebhook" \
 
 - **Gunakan ES Modules** — `export default` bukan `addEventListener`
 - **Batasi 1MB source** — di free plan. Kalau lebih, embed di code atau pake R2
-- **Handle error di fetch** — jangan throw langsung
+- **Handle error di fetch** — jangan throw langsung, tapi jangan juga di-`catch` lalu diabaikan: minimal `console.error()` + balas status yang sesuai (4xx/5xx)
+- **`fetch()` tidak throw untuk 4xx/5xx** — selalu cek `resp.ok` sebelum anggap sukses
+- **Error di `ctx.waitUntil()` gampang hilang** — pasang `.catch()` di dalamnya supaya kegagalan background tetap ke-log
 - **Gunakan `ctx.waitUntil()`** — untuk background tasks (logging, analytics)
 
 ### 8b. D1 Tips
