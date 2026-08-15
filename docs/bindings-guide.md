@@ -208,13 +208,29 @@ export default {
     for (const msg of batch.messages) {
       const { type, to, subject } = msg.body;
 
-      switch (type) {
-        case "email":
-          await sendEmail(to, subject, msg.body.content);
-          break;
-        case "webhook":
-          await fetch(to, { method: "POST" });
-          break;
+      try {
+        switch (type) {
+          case "email":
+            await sendEmail(to, subject, msg.body.content);
+            break;
+          case "webhook": {
+            const resp = await fetch(to, { method: "POST" });
+            if (!resp.ok) {
+              throw new Error(`webhook ${to} balas ${resp.status}`);
+            }
+            break;
+          }
+          default:
+            // Tipe tidak dikenal: jangan retry selamanya, tapi tetap ke-log
+            console.error("Tipe pesan tidak dikenal:", type);
+            msg.ack();
+            continue;
+        }
+        msg.ack();
+      } catch (err) {
+        // Retry per-pesan; tanpa ini satu pesan gagal bisa bikin seluruh batch di-retry
+        console.error("Gagal proses pesan", msg.id, err);
+        msg.retry();
       }
     }
   }
@@ -336,10 +352,15 @@ export default {
         tests.kv = `❌ ${e.message}`;
       }
 
+      const allOk = Object.values(tests).every((v) => v.startsWith("✅"));
       return new Response(JSON.stringify(tests, null, 2), {
+        status: allOk ? 200 : 500,
         headers: { "content-type": "application/json" }
       });
     }
+
+    // Selalu balas Response — handler yang return undefined bikin Worker error 1101
+    return new Response("not found", { status: 404 });
   }
 };
 ```
