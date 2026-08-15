@@ -6,6 +6,10 @@
 *.env
 **/*.env
 
+# Wrangler local dev vars (isinya secret)
+.dev.vars
+.dev.vars.*
+
 # Credential files
 *_key.txt
 *_key
@@ -39,7 +43,10 @@ Thumbs.db
 # Cloudflare specific
 .wrangler/state/
 .wrangler/credentials/
-**/wrangler.toml  # optional — tapi kalau ada credentials
+# Catatan: .gitignore TIDAK mendukung komentar di akhir baris — `foo # bar`
+# diperlakukan sebagai nama file literal, jadi pattern-nya jadi tidak jalan.
+# wrangler.toml sendiri sengaja TIDAK di-ignore (config publik, bukan secret);
+# yang penting jangan pernah taruh secret di [vars].
 
 # Git
 .wrangler/

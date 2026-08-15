@@ -33,6 +33,8 @@ for (const table of tables.results) {
 
 ```javascript
 // ✅ INI AMAN
+// Selalu parameterized (`?` + `.bind()`). Interpolasi string ke SQL =
+// SQL injection kalau nilainya datang dari user.
 const count = await env.DB.prepare("SELECT COUNT(*) as cnt FROM users").first();
 const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(1).first();
 ```

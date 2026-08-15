@@ -273,7 +273,11 @@ const resp = await stub.fetch("https://.../increment");
 ### Set via Wrangler
 
 ```bash
-echo "supersecret123" | wrangler secret put API_KEY
+# Interaktif (disarankan) — nilai tidak masuk shell history / process list
+wrangler secret put API_KEY
+
+# Non-interaktif di CI: baca dari file/env, jangan tulis literal di command
+printf '%s' "$API_KEY" | wrangler secret put API_KEY
 ```
 
 ### Set via API
@@ -283,16 +287,17 @@ curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCT/workers/scripts
   -H "X-Auth-Email: $EMAIL" \
   -H "X-Auth-Key: $CF_KEY" \
   -H "Content-Type: application/json" \
-  -d "{\"name\": \"API_KEY\", \"text\": \"$(printf '%s' 'supersecret123' | base64)\", \"type\": \"secret_text\"}"
+  -d "{\"name\": \"API_KEY\", \"text\": \"$(printf '%s' "$API_KEY" | base64)\", \"type\": \"secret_text\"}"
 # Catatan: field "text" wajib base64. Tipe "secret_text" = plain text yang dienkripsi CF (tidak bisa dibaca balik).
 ```
 
 ### Best Practices
 
 1. **Jangan hardcode** — pake `env.SECRET` bukan string literal
-2. **Jangan simpan di git** — `.env` files are for local dev
+2. **Jangan simpan di git** — `.env` / `.dev.vars` buat local dev, dan `[vars]` di `wrangler.toml` bukan tempat secret (ter-commit)
 3. **Rotate periodically** — ganti key tiap 30-90 hari
 4. **Limit scope** — tiap Worker/secrets punya scope sendiri
+5. **Jangan tulis nilai secret di command line** — kebaca di shell history & `ps`; pakai mode interaktif atau env var
 
 ## 🧪 Testing Bindings
 
@@ -312,34 +317,47 @@ wrangler r2 object get BUCKET_NAME --file key
 ### Via Worker (test endpoint)
 
 ```javascript
-// Tambah endpoint /debug di worker
+// Tambah endpoint /debug di worker.
+// PENTING: endpoint ini publik. Selalu gatekeep dengan secret dan jangan
+// bocorkan pesan error mentah (bisa mengungkap skema/binding ke penyerang).
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
     if (url.pathname === "/debug") {
+      // env.DEBUG_TOKEN di-set via `wrangler secret put DEBUG_TOKEN`.
+      // Kalau tidak di-set, endpoint mati total (bukan terbuka).
+      if (
+        !env.DEBUG_TOKEN ||
+        request.headers.get("authorization") !== `Bearer ${env.DEBUG_TOKEN}`
+      ) {
+        return new Response("not found", { status: 404 });
+      }
+
       const tests = {};
 
       // Test D1
       try {
         const r = await env.DB.prepare("SELECT 1 as val").first();
         tests.d1 = r?.val === 1 ? "✅" : "❌";
-      } catch (e) {
-        tests.d1 = `❌ ${e.message}`;
+      } catch {
+        tests.d1 = "❌"; // detail error cuma di `wrangler tail`, bukan di response
       }
 
       // Test KV
       try {
         await env.CACHE.get("debug_test");
         tests.kv = "✅ (read only, no write check)";
-      } catch (e) {
-        tests.kv = `❌ ${e.message}`;
+      } catch {
+        tests.kv = "❌";
       }
 
       return new Response(JSON.stringify(tests, null, 2), {
         headers: { "content-type": "application/json" }
       });
     }
+
+    return new Response("not found", { status: 404 });
   }
 };
 ```

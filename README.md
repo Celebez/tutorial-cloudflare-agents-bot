@@ -290,9 +290,9 @@ npm install -g wrangler    # atau npx wrangler
 # Login (browser — perlu)
 npx wrangler login
 
-# Atau pake API Key (headless — tanpa browser)
-export CLOUDFLARE_API_KEY="cfk_..."       # Global API Key
-export CLOUDFLARE_EMAIL="email@example.com"
+# Atau pake API Token (headless — tanpa browser). Pakai scoped API Token,
+# BUKAN Global API Key: Global Key = akses penuh semua zone kalau bocor.
+export CLOUDFLARE_API_TOKEN="..."   # dari Dash → API Tokens → Create Token
 
 # Init project
 npx wrangler init my-worker --yes           # bikin template
@@ -468,20 +468,33 @@ kimchi -p "Tambah logging ke semua endpoint"
 // worker.js — Minimal Telegram Bot via Webhook
 export default {
   async fetch(request, env) {
-    const update = await request.json(); // dari Telegram
+    // Webhook URL itu publik → WAJIB verifikasi secret_token dari Telegram,
+    // kalau tidak siapa pun bisa kirim update palsu ke bot kamu.
+    if (
+      request.method !== "POST" ||
+      request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET
+    ) {
+      return new Response("forbidden", { status: 403 });
+    }
 
-    // Handle pesan
-    if (update.message?.text) {
-      const chatId = update.message.chat.id;
-      const text = update.message.text;
+    let update;
+    try {
+      update = await request.json(); // dari Telegram
+    } catch {
+      return new Response("bad request", { status: 400 });
+    }
 
+    // Handle pesan — validasi bentuk payload sebelum dipakai
+    const chatId = update.message?.chat?.id;
+    const text = update.message?.text;
+    if (typeof chatId === "number" && typeof text === "string") {
       // Balas
       await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           chat_id: chatId,
-          text: `Kamu bilang: ${text}`
+          text: `Kamu bilang: ${text.slice(0, 1000)}`
         })
       });
     }
@@ -491,10 +504,14 @@ export default {
 };
 ```
 
-**Set webhook:**
+**Set webhook** (`secret_token` wajib — ini yang dicek Worker di atas):
 ```bash
-curl -X POST "https://api.telegram.org/botTOKEN/setWebhook" \
-  -d "url=https://my-worker.workers.dev/"
+# Set dulu: wrangler secret put BOT_TOKEN && wrangler secret put WEBHOOK_SECRET
+export BOT_TOKEN=...        # jangan tulis literal di command (kebaca di history)
+export WEBHOOK_SECRET=...   # generate: openssl rand -hex 32
+curl -X POST "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook" \
+  -d "url=https://my-worker.workers.dev/" \
+  -d "secret_token=${WEBHOOK_SECRET}"
 ```
 
 > 📦 **Kode runnable ada di `examples/`** — `worker.js` (echo bot) + `wrangler.toml` yang beneran bisa `wrangler deploy`. Lihat `examples/README.md`.
@@ -541,9 +558,13 @@ curl -X POST "https://api.telegram.org/botTOKEN/setWebhook" \
 
 ### 8d. Security
 
-- **Jangan pernah hardcode token** di kode — pake **secrets** atau **env vars**
-- **CORS** — Set `Access-Control-Allow-Origin` yang strict
+- **Jangan pernah hardcode token** di kode — pake **secrets** atau **env vars**. `[vars]` di `wrangler.toml` ikut ter-commit, jadi bukan tempat secret; buat lokal pakai `.dev.vars`
+- **Autentikasi tiap endpoint publik** — Worker itu terbuka ke internet. Webhook Telegram: verifikasi header `X-Telegram-Bot-Api-Secret-Token`. Endpoint API/admin: cek token/session sebelum baca-tulis D1
+- **Jangan pasang endpoint debug tanpa auth** — `/debug`-style endpoint harus di-gate secret dan jangan balas pesan error mentah
+- **Validasi input** — jangan percaya body request; cek tipe field, batasi panjang, dan selalu pakai `prepare()` + `bind()` (jangan pernah interpolasi string ke SQL)
+- **CORS** — Set `Access-Control-Allow-Origin` ke origin spesifik. `*` cuma buat data publik, dan **tidak boleh** dipakai bareng credential/cookie
 - **Rate limiting** — pake KV atau Durable Objects
+- **Pakai scoped API Token** (bukan Global API Key) buat CI/script, dan rotate berkala
 
 ---
 
@@ -590,12 +611,19 @@ Content-Type: application/javascript+module
 
 ### CORS
 
-**Worker tapi CORS blocked.** Fix:
+**Worker tapi CORS blocked.** Fix — allowlist origin, jangan `*`:
 ```javascript
-new Response(body, {
-  headers: { "access-control-allow-origin": "*" }
-});
+const ALLOWED_ORIGINS = new Set(["https://app.example.com"]);
+
+const origin = request.headers.get("origin");
+const headers = ALLOWED_ORIGINS.has(origin)
+  ? { "access-control-allow-origin": origin, vary: "Origin" }
+  : {};
+
+return new Response(body, { headers });
 ```
+
+> ⚠️ `access-control-allow-origin: *` berarti **web mana pun** boleh manggil endpoint kamu. Cuma pakai itu untuk data yang benar-benar publik, dan jangan digabung dengan cookie/`credentials: "include"` (browser memang menolaknya).
 
 ---
 
